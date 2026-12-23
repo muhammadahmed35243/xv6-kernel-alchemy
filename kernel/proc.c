@@ -323,6 +323,7 @@ fork(void)
   acquire(&np->lock);
   np->state = RUNNABLE;
   release(&np->lock);
+  printf("[fork] pid %d (%s) created child pid %d\n", p->pid, p->name, pid);
 
   return pid;
 }
@@ -378,6 +379,7 @@ exit(int status)
   acquire(&p->lock);
 
   p->xstate = status;
+  printf("[exit] pid %d (%s) exited with status %d\n", p->pid, p->name, status);
   p->state = ZOMBIE;
 
   release(&wait_lock);
@@ -410,6 +412,7 @@ wait(uint64 addr)
         if(pp->state == ZOMBIE){
           // Found one.
           pid = pp->pid;
+          printf("[wait] pid %d collected zombie child pid %d\n", p->pid, pid);
           if(addr != 0 && copyout(p->pagetable, addr, (char *)&pp->xstate,
                                   sizeof(pp->xstate)) < 0) {
             release(&pp->lock);
