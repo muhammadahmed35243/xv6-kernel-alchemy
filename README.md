@@ -3,7 +3,7 @@
 Operating Systems final semester project, Air University.
 Author: **Muhammad Ahmed**
 
-This repository is a modified version of MIT's [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) teaching operating system. It adds new system calls, process lifecycle instrumentation, a priority-based CPU scheduler, and kernel semaphores with priority-aware wakeup. Every change comes with a user-space test program.
+This repository is a modified version of MIT's [xv6-riscv](https://github.com/mit-pdos/xv6-riscv) teaching operating system. It adds new system calls, process lifecycle instrumentation, a priority-based CPU scheduler, kernel semaphores with priority-aware wakeup, and fixes for the two classic problems of priority scheduling: starvation (aging) and priority inversion (priority inheritance). Every change comes with a user-space test program.
 
 ---
 
@@ -20,6 +20,7 @@ This repository is a modified version of MIT's [xv6-riscv](https://github.com/mi
 9. [Task 10: Process lifecycle instrumentation](#9-task-10-process-lifecycle-instrumentation)
 10. [Task 11: Priority scheduler](#10-task-11-priority-scheduler)
 11. [Extra: Semaphores and mutexes](#11-extra-semaphores-and-mutexes)
+    - [11b. Fixing starvation and priority inversion](#11b-fixing-starvation-and-priority-inversion)
 12. [Task 12: Testing](#12-task-12-testing)
 13. [Debugging the kernel with GDB](#13-debugging-the-kernel-with-gdb)
 14. [Files changed](#14-files-changed)
@@ -37,6 +38,7 @@ This repository is a modified version of MIT's [xv6-riscv](https://github.com/mi
 | Instrumentation | Kernel logs for `fork`, `exec`, `exit` and `wait`, which can be switched on and off |
 | Scheduler | Round-robin replaced with priority scheduling (round-robin among equal priorities) |
 | Synchronisation | Counting semaphores and mutexes for user programs, waking the highest-priority waiter first |
+| Scheduler fixes | **Aging** prevents starvation; **priority inheritance** prevents priority inversion |
 | Testing | One test program per feature, an `alltests` runner, and the stock `usertests` suite |
 
 The features are designed to connect to each other:
@@ -46,6 +48,8 @@ getsyscount  ──counts──▶  every system call, including the new semapho
 setpriority  ──sets────▶  p->priority
 scheduler    ──uses────▶  p->priority to choose who gets the CPU
 sem_post     ──uses────▶  p->priority to choose who gets the lock
+aging        ──raises──▶  p->priority of processes that wait too long
+inheritance  ──lends───▶  a waiter's priority to the process holding the lock
 ```
 
 ---
@@ -117,6 +121,7 @@ make clean           # remove all build output
 | 26 | `int sem_post(int id)` | V / up: increment the value and wake the highest-priority waiter |
 | 27 | `int sem_close(int id)` | Free a semaphore |
 | 28 | `int setlog(int on)` | Turn the lifecycle logs on (`1`) or off (`0`) |
+| 29 | `int setsched(int aging, int inherit)` | Turn aging and priority inheritance on (`1`) or off (`0`) |
 
 ### Test programs
 
@@ -127,6 +132,7 @@ make clean           # remove all build output
 | `lifecycletest` | Task 10 |
 | `schedtest` | Task 11 |
 | `semtest` | Semaphores and mutexes |
+| `fixtest` | Starvation and priority inversion, each with the fix off and on |
 | `alltests` | Runs all of the above and reports PASSED or FAILED |
 
 ---
@@ -247,7 +253,7 @@ The total grows by 7: five `getpid` calls plus the two `getsyscount` calls betwe
 | `kernel/proc.h` | New field `int priority;` in `struct proc` |
 | `allocproc()` | Every new process starts at priority **10** |
 | `fork()` | A child **inherits** its parent's priority |
-| `procdump()` | Ctrl + P now shows `prio=N` |
+| `procdump()` | Ctrl + P shows `prio=N base=M` (current and base priority, see section 11b) |
 | `setpriority()` in `proc.c` | Searches the process table for the pid, holding each process's lock, the same pattern as `kill()` |
 | `sys_setpriority()` | Reads two arguments with `argint(0)` and `argint(1)` and rejects priorities outside 0–20 |
 
@@ -340,6 +346,8 @@ release(&best->lock);
 
 The children are created in the order 15, 10, 1, but finish in the order 1, 10, 15. With 3 CPUs, each child gets its own CPU, so priority has no visible effect. That is why the demo uses 1 CPU.
 
+`schedtest` turns aging off with `setsched(0, 1)` while it runs, so it shows pure priority scheduling. Section 11b shows what aging changes.
+
 ---
 
 ## 11. Extra: Semaphores and mutexes
@@ -396,6 +404,87 @@ xv6 processes do not share memory, so the console is used as the shared resource
 
 ---
 
+## 11b. Fixing starvation and priority inversion
+
+Priority scheduling has two classic weaknesses. Both are fixed here, and the new system call `setsched(aging, inherit)` switches each fix on or off so the difference can be demonstrated.
+
+### Priority fields in `struct proc`
+
+| Field | Meaning |
+|---|---|
+| `basepriority` | The priority set with `setpriority()`. It never changes on its own |
+| `priority` | The current priority the scheduler uses. Aging can improve it and inheritance can boost it |
+| `donated` | A priority borrowed from a waiting process, or `NODONATION` (99) if none |
+| `waitticks` | Ticks spent `RUNNABLE` without getting the CPU |
+
+`setpriority()` now sets `basepriority`, new processes start with base 10, and a child copies its parent's base priority.
+
+### Problem 1: Starvation, fixed with aging
+
+**Problem:** with strict priority, a long-running high-priority process can keep a low-priority process off the CPU forever.
+
+**Fix:** the timer interrupt (`clockintr()` in `trap.c`) calls `age_procs()` on every tick. Every 3 ticks that a process waits in `RUNNABLE`, its current priority improves by one:
+
+```c
+if(p->state == RUNNABLE){
+  p->waitticks++;
+  if(p->waitticks >= AGE_TICKS && p->priority > 0){
+    p->priority--;
+    p->waitticks = 0;
+  }
+}
+```
+
+When the scheduler finally picks an aged process, it resets it:
+
+```c
+best->waitticks = 0;
+best->priority = min(best->basepriority, best->donated);
+```
+
+So a starving process gets a turn now and then, and then goes back to its real priority. The scheduler prints `[aging] pid N runs at priority X (base Y) after waiting` when this happens.
+
+### Problem 2: Priority inversion, fixed with priority inheritance
+
+**Problem:**
+
+1. **L** (priority 15) takes a mutex.
+2. **H** (priority 1) needs the mutex and blocks.
+3. **M** (priority 5, no lock) is more important than L, so it runs instead of L.
+4. H is now stuck behind M, although H is the most important process.
+
+This bug caused repeated system resets on NASA's Mars Pathfinder in 1997.
+
+**Fix:** each semaphore remembers its **holder**. In `sem_wait`, before sleeping, a waiter with a better priority lends it to the holder:
+
+```c
+if(inherit_enabled && s->holder && p->priority < h->priority){
+  h->priority = p->priority;          // L temporarily runs at H's priority
+  if(p->priority < h->donated)
+    h->donated = p->priority;
+}
+```
+
+L now beats M, finishes its critical section and calls `sem_post`, which restores its own priority:
+
+```c
+if(s->holder == me){
+  me->donated = NODONATION;
+  me->priority = me->basepriority;
+}
+```
+
+The kernel logs both steps: `[inherit] pid H (prio 1) waits for pid L: boosting it 15 -> 1` and `[inherit] pid L releases sem 0: priority back to 15`.
+
+### Demo: `fixtest` (run with `make qemu CPUS=1`)
+
+| Scenario | Fix OFF | Fix ON |
+|---|---|---|
+| Starvation: HOG (priority 1, 300 ticks) vs LOW (priority 15, about 4 ticks of work) | LOW finishes only after the HOG, at about +300 ticks | LOW finishes long before the HOG |
+| Inversion: L holds the lock, H waits, M hogs the CPU | M finishes first; H gets the lock only after M and L | L is boosted and releases the lock; H gets the lock before M finishes |
+
+The exact tick numbers differ between runs. The order of events is what shows each fix working.
+
 ## 12. Task 12: Testing
 
 ### Run every project test
@@ -407,6 +496,7 @@ $ alltests
 ========== lifecycletest: PASSED ==========
 ========== schedtest: PASSED ==========
 ========== semtest: PASSED ==========
+========== fixtest: PASSED ==========
 ```
 
 `alltests` runs each test with `fork` + `exec` + `wait` and checks its exit status.
@@ -480,17 +570,18 @@ QEMU → 0x80000000 → entry.S  (a stack per CPU)
 
 | File | Changes |
 |---|---|
-| `kernel/syscall.h` | System call numbers 22–28 |
+| `kernel/syscall.h` | System call numbers 22–29 |
 | `kernel/syscall.c` | Table entries, global and per-call counters |
 | `kernel/sysproc.c` | Handlers for all new system calls |
-| `kernel/proc.h` | `priority` field in `struct proc` |
-| `kernel/proc.c` | Default and inherited priority, `setpriority()`, lifecycle logs, priority scheduler, `wakeup_best()`, `lifecycle_log` |
+| `kernel/proc.h` | `priority`, `basepriority`, `donated` and `waitticks` fields in `struct proc` |
+| `kernel/proc.c` | Default and inherited priority, `setpriority()`, lifecycle logs, priority scheduler, `wakeup_best()`, `lifecycle_log`, `age_procs()`, aging reset in the scheduler |
 | `kernel/exec.c` | `[exec]` log |
-| `kernel/sem.c` | **New:** semaphore implementation |
+| `kernel/trap.c` | The timer interrupt calls `age_procs()` every tick |
+| `kernel/sem.c` | **New:** semaphore implementation, with priority inheritance |
 | `kernel/defs.h` | Declarations for the new kernel functions |
 | `kernel/main.c` | Calls `seminit()` at boot |
 | `user/user.h`, `user/usys.pl` | User-space declarations and stubs |
-| `user/syscounttest.c`, `prioritytest.c`, `lifecycletest.c`, `schedtest.c`, `semtest.c`, `alltests.c` | **New:** test programs |
+| `user/syscounttest.c`, `prioritytest.c`, `lifecycletest.c`, `schedtest.c`, `semtest.c`, `fixtest.c`, `alltests.c` | **New:** test programs |
 | `Makefile` | `sem.o` and the new test programs |
 
 To list every change against upstream:
@@ -503,8 +594,8 @@ git diff mit/riscv --stat
 
 ## 15. Known limitations
 
-- **Starvation.** Strict priority scheduling means a CPU-bound high-priority process can starve lower-priority ones indefinitely. The usual fix is **aging**: gradually improving the priority of processes that have waited a long time.
-- **No priority inheritance.** If a low-priority process holds a mutex that a high-priority process needs, the high-priority process waits (priority inversion).
+- **Fixed aging rate.** Priority improves by one every 3 ticks of waiting (`AGE_TICKS`). The rate is a compile-time constant, not tuned per workload.
+- **Single-level priority inheritance.** Donations are not tracked per lock. If a process holds two mutexes, releasing one restores its base priority even if a waiter on the other is still donating. Real systems track donations per lock (nested inheritance).
 - **Semaphores are global and not reference-counted.** They are not freed automatically when a process exits; programs must call `sem_close`.
 - **Log interleaving.** With several CPUs printing at once, log lines can mix together.
 
