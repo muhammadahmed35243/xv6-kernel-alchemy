@@ -450,31 +450,41 @@ void
 scheduler(void)
 {
   struct proc *p;
+  struct proc *best;
   struct cpu *c = mycpu();
+  int start = 0;      // where the search begins: round-robin among equals
 
   c->proc = 0;
   for(;;){
-    // The most recent process to run may have had interrupts
-    // turned off; enable them to avoid a deadlock if all
-    // processes are waiting.
+    // Avoid deadlock by ensuring that devices can interrupt.
     intr_on();
 
-    for(p = proc; p < &proc[NPROC]; p++) {
+    // Pass 1: find the RUNNABLE process with the best (smallest) priority.
+    best = 0;
+    int best_prio = 0;
+    for(int i = 0; i < NPROC; i++){
+      p = &proc[(start + i) % NPROC];
       acquire(&p->lock);
-      if(p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
+      if(p->state == RUNNABLE && (best == 0 || p->priority < best_prio)){
+        best = p;
+        best_prio = p->priority;
       }
       release(&p->lock);
     }
+    if(best == 0)
+      continue;       // nothing to run
+
+    // Pass 2: run it, if no other CPU took it in the meantime.
+    acquire(&best->lock);
+    if(best->state == RUNNABLE){
+      best->state = RUNNING;
+      c->proc = best;
+      swtch(&c->context, &best->context);
+      // Process is done running for now.
+      c->proc = 0;
+      start = (best - proc + 1) % NPROC;   // next search starts after it
+    }
+    release(&best->lock);
   }
 }
 

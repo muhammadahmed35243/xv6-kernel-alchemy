@@ -133,6 +133,7 @@ UPROGS=\
 	$U/_wc\
 	$U/_zombie\
 	$U/_lifecycletest\
+	$U/_schedtest\
 	$U/_syscounttest\
 	$U/_prioritytest\
 
