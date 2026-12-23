@@ -22,8 +22,13 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
-int getsyscount(void);
+int getsyscount(int);
 int setpriority(int, int);
+int sem_open(int);
+int sem_wait(int);
+int sem_post(int);
+int sem_close(int);
+int setlog(int);
 // ulib.c
 int stat(const char*, struct stat*);
 char* strcpy(char*, const char*);

@@ -92,11 +92,19 @@ sys_uptime(void)
   return xticks;
 }
 extern uint64 syscall_count;
+extern uint64 syscall_counts[];
 
 uint64
 sys_getsyscount(void)
 {
-  return syscall_count;
+  int n;
+  argint(0, &n);              // read the 1st argument the program passed
+
+  if(n == 0)
+    return syscall_count;     // 0 means: give the total
+  if(n < 0 || n >= 32)
+    return -1;                // invalid number: reject it
+  return syscall_counts[n];   // count for system call n
 }
 
 uint64
@@ -109,4 +117,45 @@ sys_setpriority(void)
   if(priority < 0 || priority > 20)
     return -1;               // never trust user input
   return setpriority(pid, priority);
+}
+
+uint64
+sys_sem_open(void)
+{
+  int value;
+  argint(0, &value);
+  return sem_open(value);
+}
+
+uint64
+sys_sem_wait(void)
+{
+  int id;
+  argint(0, &id);
+  return sem_wait(id);
+}
+
+uint64
+sys_sem_post(void)
+{
+  int id;
+  argint(0, &id);
+  return sem_post(id);
+}
+
+uint64
+sys_sem_close(void)
+{
+  int id;
+  argint(0, &id);
+  return sem_close(id);
+}
+
+uint64
+sys_setlog(void)
+{
+  int on;
+  argint(0, &on);
+  lifecycle_log = on;
+  return 0;
 }

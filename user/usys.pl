@@ -38,3 +38,8 @@ entry("sleep");
 entry("uptime");
 entry("getsyscount");
 entry("setpriority");
+entry("sem_open");
+entry("sem_wait");
+entry("sem_post");
+entry("sem_close");
+entry("setlog");

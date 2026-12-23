@@ -119,7 +119,7 @@ exec(char *path, char **argv)
     if(*s == '/')
       last = s+1;
   safestrcpy(p->name, last, sizeof(p->name));
-  printf("[exec] pid %d now running %s\n", p->pid, p->name);
+  if(lifecycle_log) printf("[exec] pid %d now running %s\n", p->pid, p->name);
     
   // Commit to the user image.
   oldpagetable = p->pagetable;

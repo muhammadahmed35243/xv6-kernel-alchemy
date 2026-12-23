@@ -28,6 +28,7 @@ OBJS = \
   $K/sysfile.o \
   $K/kernelvec.o \
   $K/plic.o \
+  $K/sem.o \
   $K/virtio_disk.o
 
 # riscv64-unknown-elf- or riscv64-linux-gnu-
@@ -134,6 +135,8 @@ UPROGS=\
 	$U/_zombie\
 	$U/_lifecycletest\
 	$U/_schedtest\
+	$U/_alltests\
+	$U/_semtest\
 	$U/_syscounttest\
 	$U/_prioritytest\
 

@@ -323,7 +323,7 @@ fork(void)
   acquire(&np->lock);
   np->state = RUNNABLE;
   release(&np->lock);
-  printf("[fork] pid %d (%s) created child pid %d\n", p->pid, p->name, pid);
+  if(lifecycle_log) printf("[fork] pid %d (%s) created child pid %d\n", p->pid, p->name, pid);
 
   return pid;
 }
@@ -379,7 +379,7 @@ exit(int status)
   acquire(&p->lock);
 
   p->xstate = status;
-  printf("[exit] pid %d (%s) exited with status %d\n", p->pid, p->name, status);
+  if(lifecycle_log) printf("[exit] pid %d (%s) exited with status %d\n", p->pid, p->name, status);
   p->state = ZOMBIE;
 
   release(&wait_lock);
@@ -412,7 +412,7 @@ wait(uint64 addr)
         if(pp->state == ZOMBIE){
           // Found one.
           pid = pp->pid;
-          printf("[wait] pid %d collected zombie child pid %d\n", p->pid, pid);
+          if(lifecycle_log) printf("[wait] pid %d collected zombie child pid %d\n", p->pid, pid);
           if(addr != 0 && copyout(p->pagetable, addr, (char *)&pp->xstate,
                                   sizeof(pp->xstate)) < 0) {
             release(&pp->lock);
@@ -720,4 +720,35 @@ setpriority(int pid, int priority)
     release(&p->lock);
   }
   return -1;
+}
+
+int lifecycle_log = 1;           // 1 = print [fork]/[exec]/[exit]/[wait]
+
+// Wake only the BEST-priority process sleeping on chan.
+// Returns its pid, or -1 if nobody was sleeping there.
+int
+wakeup_best(void *chan)
+{
+  struct proc *p, *best = 0;
+
+  for(p = proc; p < &proc[NPROC]; p++){
+    if(p == myproc())
+      continue;
+    acquire(&p->lock);
+    if(p->state == SLEEPING && p->chan == chan &&
+       (best == 0 || p->priority < best->priority))
+      best = p;
+    release(&p->lock);
+  }
+  if(best == 0)
+    return -1;
+
+  int pid = -1;
+  acquire(&best->lock);
+  if(best->state == SLEEPING && best->chan == chan){
+    best->state = RUNNABLE;
+    pid = best->pid;
+  }
+  release(&best->lock);
+  return pid;
 }

@@ -22,3 +22,8 @@
 #define SYS_close  21
 #define SYS_getsyscount 22
 #define SYS_setpriority 23
+#define SYS_sem_open  24
+#define SYS_sem_wait  25
+#define SYS_sem_post  26
+#define SYS_sem_close 27
+#define SYS_setlog    28
