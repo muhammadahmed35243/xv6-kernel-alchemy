@@ -98,3 +98,15 @@ sys_getsyscount(void)
 {
   return syscall_count;
 }
+
+uint64
+sys_setpriority(void)
+{
+  int pid, priority;
+  argint(0, &pid);           // 1st argument (register a0)
+  argint(1, &priority);      // 2nd argument (register a1)
+
+  if(priority < 0 || priority > 20)
+    return -1;               // never trust user input
+  return setpriority(pid, priority);
+}
