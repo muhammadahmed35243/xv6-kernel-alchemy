@@ -91,3 +91,10 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+extern uint64 syscall_count;
+
+uint64
+sys_getsyscount(void)
+{
+  return syscall_count;
+}
