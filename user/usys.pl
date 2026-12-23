@@ -43,3 +43,4 @@ entry("sem_wait");
 entry("sem_post");
 entry("sem_close");
 entry("setlog");
+entry("setsched");

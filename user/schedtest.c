@@ -7,6 +7,7 @@
 int
 main(void)
 {
+  setsched(0, 1);                  // pure priority for this demo (aging off)
   int prios[3] = { 15, 10, 1 };   // created low-priority first on purpose
   int gun[2];
   pipe(gun);                       // "starting gun" for all children
@@ -31,6 +32,7 @@ main(void)
   write(gun[1], "GGG", 3);         // fire: all 3 children become RUNNABLE
   for(int i = 0; i < 3; i++)
     wait(0);
+  setsched(1, 1);                  // turn aging back on
   printf("all children done\n");
   exit(0);
 }

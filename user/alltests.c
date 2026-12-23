@@ -3,12 +3,12 @@
 #include "user/user.h"
 
 // Runs every project test program, one after another.
-char *tests[] = { "syscounttest", "prioritytest", "lifecycletest", "schedtest", "semtest" };
+char *tests[] = { "syscounttest", "prioritytest", "lifecycletest", "schedtest", "semtest", "fixtest" };
 
 int
 main(void)
 {
-  for(int i = 0; i < 5; i++){
+  for(int i = 0; i < 6; i++){
     printf("\n========== %s ==========\n", tests[i]);
     int pid = fork();
     if(pid == 0){

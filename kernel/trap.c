@@ -167,6 +167,7 @@ clockintr()
   ticks++;
   wakeup(&ticks);
   release(&tickslock);
+  age_procs();            // aging: waiting processes gain priority
 }
 
 // check if it's an external interrupt or software interrupt,

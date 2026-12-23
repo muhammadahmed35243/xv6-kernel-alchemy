@@ -27,3 +27,4 @@
 #define SYS_sem_post  26
 #define SYS_sem_close 27
 #define SYS_setlog    28
+#define SYS_setsched  29

@@ -137,6 +137,7 @@ UPROGS=\
 	$U/_schedtest\
 	$U/_alltests\
 	$U/_semtest\
+	$U/_fixtest\
 	$U/_syscounttest\
 	$U/_prioritytest\
 

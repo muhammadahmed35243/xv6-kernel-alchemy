@@ -125,6 +125,9 @@ found:
   p->pid = allocpid();
   p->state = USED;
   p->priority = 10;
+  p->basepriority = 10;
+  p->donated = NODONATION;
+  p->waitticks = 0;
 
   // Allocate a trapframe page.
   if((p->trapframe = (struct trapframe *)kalloc()) == 0){
@@ -296,7 +299,10 @@ fork(void)
     return -1;
   }
   np->sz = p->sz;
-  np->priority = p->priority;
+  np->basepriority = p->basepriority;
+  np->priority = p->basepriority;
+  np->donated = NODONATION;
+  np->waitticks = 0;
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -478,6 +484,11 @@ scheduler(void)
     acquire(&best->lock);
     if(best->state == RUNNABLE){
       best->state = RUNNING;
+      if(aging_enabled && best->priority < best->basepriority && best->donated == NODONATION)
+        printf("[aging] pid %d (%s) runs at priority %d (base %d) after waiting\n",
+               best->pid, best->name, best->priority, best->basepriority);
+      best->waitticks = 0;
+      best->priority = best->basepriority < best->donated ? best->basepriority : best->donated;
       c->proc = best;
       swtch(&c->context, &best->context);
       // Process is done running for now.
@@ -697,7 +708,7 @@ procdump(void)
       state = states[p->state];
     else
       state = "???";
-    printf("%d %s %s prio=%d", p->pid, state, p->name, p->priority);
+    printf("%d %s %s prio=%d base=%d", p->pid, state, p->name, p->priority, p->basepriority);
     printf("\n");
   }
 }
@@ -712,8 +723,9 @@ setpriority(int pid, int priority)
   for(p = proc; p < &proc[NPROC]; p++){
     acquire(&p->lock);
     if(p->pid == pid && p->state != UNUSED){
-      int old = p->priority;
-      p->priority = priority;
+      int old = p->basepriority;
+      p->basepriority = priority;
+      p->priority = priority < p->donated ? priority : p->donated;
       release(&p->lock);
       return old;
     }
@@ -751,4 +763,29 @@ wakeup_best(void *chan)
   }
   release(&best->lock);
   return pid;
+}
+
+int aging_enabled = 1;           // fix 1: aging on/off
+int inherit_enabled = 1;         // fix 2: priority inheritance on/off
+#define AGE_TICKS 3              // improve priority by 1 every 3 ticks of waiting
+
+// Called on every timer tick: processes that keep waiting get more important.
+void
+age_procs(void)
+{
+  struct proc *p;
+
+  if(!aging_enabled)
+    return;
+  for(p = proc; p < &proc[NPROC]; p++){
+    acquire(&p->lock);
+    if(p->state == RUNNABLE){
+      p->waitticks++;
+      if(p->waitticks >= AGE_TICKS && p->priority > 0){
+        p->priority--;
+        p->waitticks = 0;
+      }
+    }
+    release(&p->lock);
+  }
 }

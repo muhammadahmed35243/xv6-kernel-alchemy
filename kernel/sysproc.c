@@ -159,3 +159,14 @@ sys_setlog(void)
   lifecycle_log = on;
   return 0;
 }
+
+uint64
+sys_setsched(void)
+{
+  int aging, inherit;
+  argint(0, &aging);
+  argint(1, &inherit);
+  aging_enabled = aging;
+  inherit_enabled = inherit;
+  return 0;
+}

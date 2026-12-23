@@ -13,6 +13,8 @@ struct sem {
   struct spinlock lock;   // protects used and value
   int used;               // 1 if this slot is in use
   int value;              // the semaphore's counter
+  struct proc *holder;    // process that last acquired it (for inheritance)
+  int holderpid;          // its pid, to detect a stale pointer
 } sems[NSEM];
 
 void
@@ -33,6 +35,7 @@ sem_open(int value)
     if(!sems[i].used){
       sems[i].used = 1;
       sems[i].value = value;
+      sems[i].holder = 0;
       release(&sems[i].lock);
       return i;
     }
@@ -60,9 +63,25 @@ sem_wait(int id)
       release(&s->lock);
       return -1;
     }
+    // Priority inheritance: lend my priority to the holder if it is lower.
+    if(inherit_enabled && s->holder && s->holder != p){
+      struct proc *h = s->holder;
+      acquire(&h->lock);
+      if(h->pid == s->holderpid && h->state != UNUSED && h->state != ZOMBIE &&
+         p->priority < h->priority){
+        printf("[inherit] pid %d (prio %d) waits for pid %d: boosting it %d -> %d\n",
+               p->pid, p->priority, h->pid, h->priority, p->priority);
+        h->priority = p->priority;
+        if(p->priority < h->donated)
+          h->donated = p->priority;
+      }
+      release(&h->lock);
+    }
     sleep(s, &s->lock);           // block (no busy waiting); releases s->lock
   }
   s->value--;
+  s->holder = p;                  // remember who holds it
+  s->holderpid = p->pid;
   release(&s->lock);
   return 0;
 }
@@ -79,6 +98,18 @@ sem_post(int id)
   if(!s->used){
     release(&s->lock);
     return -1;
+  }
+  // If I was boosted while holding this, go back to my own priority.
+  struct proc *me = myproc();
+  if(s->holder == me){
+    s->holder = 0;
+    acquire(&me->lock);
+    if(me->donated != NODONATION)
+      printf("[inherit] pid %d releases sem %d: priority back to %d\n",
+             me->pid, id, me->basepriority);
+    me->donated = NODONATION;
+    me->priority = me->basepriority;
+    release(&me->lock);
   }
   s->value++;
   int woke = wakeup_best(s);

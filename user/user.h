@@ -29,6 +29,7 @@ int sem_wait(int);
 int sem_post(int);
 int sem_close(int);
 int setlog(int);
+int setsched(int, int);
 // ulib.c
 int stat(const char*, struct stat*);
 char* strcpy(char*, const char*);

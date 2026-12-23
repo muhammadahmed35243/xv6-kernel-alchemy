@@ -92,6 +92,9 @@ struct proc {
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
   int priority;                // Scheduling priority: 0 = highest, 20 = lowest
+  int basepriority;            // priority set by setpriority (never aged or boosted)
+  int donated;                 // priority borrowed from a waiter (NODONATION if none)
+  int waitticks;               // ticks spent RUNNABLE without running (for aging)
 
   // wait_lock must be held when using this:
   struct proc *parent;         // Parent process
@@ -106,3 +109,4 @@ struct proc {
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
 };
+#define NODONATION 99   // no priority has been donated
